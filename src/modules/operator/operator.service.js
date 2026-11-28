@@ -17,6 +17,28 @@ const { matchDecodedItem } = require('../../utils/itemDecoder.util');
 
 const VALID_ROLES = ['GUEST', 'USER', 'MODERATOR', 'ADMIN'];
 
+const ALL_OPERATOR_ACTIONS = [
+  'WARN_PLAYER',
+  'MUTE_PLAYER',
+  'UNMUTE_PLAYER',
+  'KICK_PLAYER',
+  'FREEZE_PLAYER',
+  'BAN_PLAYER',
+  'UNBAN_PLAYER',
+  'ADJUST_COINS',
+  'SEND_COMPENSATION',
+  'GIVE_ITEM',
+  'EXTEND_WAYSTONE_TAX',
+  'FORCE_SAVE',
+];
+
+const ADMIN_ONLY_ACTIONS = [
+  'BAN_PLAYER',
+  'UNBAN_PLAYER',
+  'ADJUST_COINS',
+  'GIVE_ITEM',
+];
+
 class OperatorService {
   async resolveTargetPlayer(username) {
     const target = await playerRepo.findByUsername(username);
@@ -315,6 +337,10 @@ class OperatorService {
   // ======================== 3. QUYỀN GHI/XÓA CÓ GIỚI HẠN (WD) ========================
 
   validateModeratorConstraints(policy, action, payload = {}) {
+    if (ADMIN_ONLY_ACTIONS.includes(action)) {
+      throw AppError.forbidden('MOD_ACTION_NOT_ALLOWED');
+    }
+
     const allowed = Array.isArray(policy.allowedActions) ? policy.allowedActions : [];
     if (!allowed.includes(action)) {
       throw AppError.forbidden('MOD_ACTION_NOT_ALLOWED');
@@ -341,6 +367,10 @@ class OperatorService {
     }
 
     const normalizedAction = String(action).trim().toUpperCase();
+    if (!ALL_OPERATOR_ACTIONS.includes(normalizedAction)) {
+      throw AppError.badRequest('INVALID_OPERATOR_ACTION');
+    }
+
     const target = await this.resolveTargetPlayer(targetUsername);
 
     // Nếu là MODERATOR -> kiểm tra whitelist & ngưỡng giới hạn do ADMIN đề ra

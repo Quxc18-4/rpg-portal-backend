@@ -10,9 +10,12 @@ const DEFAULT_MOD_POLICY = {
   allowedActions: [
     'WARN_PLAYER',
     'MUTE_PLAYER',
+    'UNMUTE_PLAYER',
     'KICK_PLAYER',
+    'FREEZE_PLAYER',
     'EXTEND_WAYSTONE_TAX',
     'SEND_COMPENSATION',
+    'FORCE_SAVE',
   ],
   limits: {
     maxMuteMinutes: 1440,
