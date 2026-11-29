@@ -24,4 +24,11 @@ router.post(
   shopController.approveOrderAdmin
 );
 
+router.get(
+  '/admin/revenue',
+  requireAuth,
+  requireMinRole('ADMIN'),
+  shopController.getRevenueStatsAdmin
+);
+
 module.exports = router;

@@ -85,6 +85,14 @@ class ShopController {
       next(error);
     }
   }
+  async getRevenueStatsAdmin(req, res, next) {
+    try {
+      const data = await shopService.getRevenueStats();
+      return ApiResponse.success(res, data, 'SHOP_REVENUE_STATS_SUCCESS');
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new ShopController();

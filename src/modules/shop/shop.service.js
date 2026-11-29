@@ -8,6 +8,37 @@ const DAY_MILLIS = 86_400_000;
 const VIP_GOLD_COST = 100;
 const VIP_COPPER_COST = 100 * 4096; // 409,600 Đồng
 const VIP_DURATION_DAYS = 30;
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+// Đặt ngay dưới dòng: const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+const getVnTimeBoundaries = (nowMs = Date.now()) => {
+  const vnNow = new Date(nowMs + VN_OFFSET_MS);
+  const year = vnNow.getUTCFullYear();
+  const month = vnNow.getUTCMonth();
+  const date = vnNow.getUTCDate();
+  const dayOfWeek = vnNow.getUTCDay(); // 0 = CN, 1 = T2 ... 6 = T7
+
+  const startOfTodayMs = Date.UTC(year, month, date) - VN_OFFSET_MS;
+  const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+  const startOfWeekMs = startOfTodayMs - diffToMonday * DAY_MILLIS;
+  const startOfMonthMs = Date.UTC(year, month, 1) - VN_OFFSET_MS;
+  const startOfLast7DaysMs = startOfTodayMs - 6 * DAY_MILLIS;
+
+  return {
+    startOfTodayMs,
+    startOfWeekMs,
+    startOfMonthMs,
+    startOfLast7DaysMs,
+  };
+};
+
+const formatVnDateKey = (timestampMs) => {
+  const vnDate = new Date(timestampMs + VN_OFFSET_MS);
+  const y = vnDate.getUTCFullYear();
+  const m = String(vnDate.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(vnDate.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
 
 const SHOP_PACKAGES = {
   VIP_30D: {
@@ -30,7 +61,7 @@ const SHOP_PACKAGES = {
   },
   CLASS_CHANGE_SCROLL: {
     id: 'CLASS_CHANGE_SCROLL',
-    name: 'Chuyển Chức Lệnh Bài',
+    name: 'Cuộn Giấy Chuyển Chức Nghiệp',
     description:
       'Dùng khi đổi Chức Nghiệp trong /class để giữ nguyên toàn bộ Cấp độ và Điểm Tiềm Năng hiện tại.',
     priceVnd: 30000,
@@ -259,13 +290,141 @@ class ShopService {
     return ShopOrder.find({ uuid }).sort({ createdAt: -1 }).limit(50).lean();
   }
 
-  async getAllOrdersAdmin({ status, limit = 50 } = {}) {
+  async getAllOrdersAdmin({ status, q, limit = 100 } = {}) {
     const filter = {};
-    if (status) filter.status = String(status).toUpperCase();
+    if (status) {
+      filter.status = String(status).trim().toUpperCase();
+    }
+    if (q && String(q).trim()) {
+      const escaped = String(q)
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      filter.$or = [{ orderCode: regex }, { username: regex }, { packageName: regex }];
+    }
+
     return ShopOrder.find(filter)
       .sort({ createdAt: -1 })
-      .limit(Math.min(200, Math.max(1, Number(limit) || 50)))
+      .limit(Math.min(300, Math.max(1, Number(limit) || 100)))
       .lean();
+  }
+
+  async getRevenueStats() {
+    const nowMs = Date.now();
+    const { startOfTodayMs, startOfWeekMs, startOfMonthMs, startOfLast7DaysMs } =
+      getVnTimeBoundaries(nowMs);
+
+    const [paidOrders, pendingAgg] = await Promise.all([
+      ShopOrder.find({ status: 'PAID' })
+        .select('packageId packageName amountVnd quantity paidAt createdAt')
+        .lean(),
+      ShopOrder.aggregate([
+        { $match: { status: 'PENDING' } },
+        {
+          $group: {
+            _id: null,
+            count: { $sum: 1 },
+            amountVnd: { $sum: '$amountVnd' },
+          },
+        },
+      ]),
+    ]);
+
+    let totalRevenueVnd = 0;
+    let todayRevenueVnd = 0;
+    let todayOrdersCount = 0;
+    let weekRevenueVnd = 0;
+    let weekOrdersCount = 0;
+    let last7DaysRevenueVnd = 0;
+    let monthRevenueVnd = 0;
+    let monthOrdersCount = 0;
+
+    const byPackageMap = new Map();
+    for (const pkg of Object.values(SHOP_PACKAGES)) {
+      byPackageMap.set(pkg.id, {
+        packageId: pkg.id,
+        packageName: pkg.name,
+        ordersCount: 0,
+        totalQuantity: 0,
+        revenueVnd: 0,
+      });
+    }
+
+    const dailyMap = new Map();
+    for (let i = 0; i < 14; i += 1) {
+      const dayKey = formatVnDateKey(startOfTodayMs - i * DAY_MILLIS);
+      dailyMap.set(dayKey, {
+        date: dayKey,
+        ordersCount: 0,
+        revenueVnd: 0,
+      });
+    }
+
+    for (const ord of paidOrders) {
+      const amount = Number(ord.amountVnd || 0);
+      const qty = Number(ord.quantity || 1);
+      const paidTimeMs = new Date(ord.paidAt || ord.createdAt || nowMs).getTime();
+
+      totalRevenueVnd += amount;
+
+      if (paidTimeMs >= startOfTodayMs) {
+        todayRevenueVnd += amount;
+        todayOrdersCount += 1;
+      }
+      if (paidTimeMs >= startOfWeekMs) {
+        weekRevenueVnd += amount;
+        weekOrdersCount += 1;
+      }
+      if (paidTimeMs >= startOfLast7DaysMs) {
+        last7DaysRevenueVnd += amount;
+      }
+      if (paidTimeMs >= startOfMonthMs) {
+        monthRevenueVnd += amount;
+        monthOrdersCount += 1;
+      }
+
+      if (!byPackageMap.has(ord.packageId)) {
+        byPackageMap.set(ord.packageId, {
+          packageId: ord.packageId,
+          packageName: ord.packageName || ord.packageId,
+          ordersCount: 0,
+          totalQuantity: 0,
+          revenueVnd: 0,
+        });
+      }
+      const pkgStat = byPackageMap.get(ord.packageId);
+      pkgStat.ordersCount += 1;
+      pkgStat.totalQuantity += qty;
+      pkgStat.revenueVnd += amount;
+
+      const dayKey = formatVnDateKey(paidTimeMs);
+      if (dailyMap.has(dayKey)) {
+        const dayStat = dailyMap.get(dayKey);
+        dayStat.ordersCount += 1;
+        dayStat.revenueVnd += amount;
+      }
+    }
+
+    const pendingSummary = pendingAgg[0] || { count: 0, amountVnd: 0 };
+
+    return {
+      generatedAt: new Date(nowMs).toISOString(),
+      summary: {
+        totalRevenueVnd,
+        totalPaidOrders: paidOrders.length,
+        todayRevenueVnd,
+        todayOrdersCount,
+        weekRevenueVnd,
+        weekOrdersCount,
+        last7DaysRevenueVnd,
+        monthRevenueVnd,
+        monthOrdersCount,
+        pendingOrdersCount: Number(pendingSummary.count || 0),
+        pendingAmountVnd: Number(pendingSummary.amountVnd || 0),
+      },
+      byPackage: [...byPackageMap.values()].sort((a, b) => b.revenueVnd - a.revenueVnd),
+      dailyLast14Days: [...dailyMap.values()],
+    };
   }
 }
 
