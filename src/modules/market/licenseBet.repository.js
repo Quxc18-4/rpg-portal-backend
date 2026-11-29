@@ -20,6 +20,7 @@ class LicenseBetRepository {
 
     await Promise.all([
       betsCol.createIndex({ itemId: 1, status: 1 }),
+      betsCol.createIndex({ itemId: 1, bettorUuid: 1, status: 1 }),
       betsCol.createIndex({ bettorUuid: 1, createdAt: -1 }),
       betsCol.createIndex({ status: 1, createdAt: 1 }),
       historyCol.createIndex({ settled: 1, completed_at: 1 }),
@@ -31,6 +32,7 @@ class LicenseBetRepository {
       ...betData,
       status: 'PENDING_DEBIT',
       payoutAmount: 0,
+      burnedAmount: 0,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -101,6 +103,36 @@ class LicenseBetRepository {
     return { totalPool, byCandidate };
   }
 
+  async getBettorActiveRoundSummary(itemId, bettorUuid) {
+    const activeTickets = await this.getBetsCollection()
+      .find({
+        itemId,
+        bettorUuid,
+        status: { $in: ['PENDING_DEBIT', 'CONFIRMED'] },
+      })
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    let totalStaked = 0;
+    const candidateUuids = new Set();
+    let lastBetAt = null;
+
+    for (const tk of activeTickets) {
+      totalStaked += Number(tk.amount || 0);
+      if (tk.candidateUuid) candidateUuids.add(tk.candidateUuid);
+      if (!lastBetAt && tk.createdAt) {
+        lastBetAt = new Date(tk.createdAt);
+      }
+    }
+
+    return {
+      totalStaked,
+      ticketCount: activeTickets.length,
+      candidateUuids: [...candidateUuids],
+      lastBetAt,
+    };
+  }
+
   async findConfirmedBetsByItem(itemId) {
     return this.getBetsCollection()
       .find({ itemId, status: 'CONFIRMED' })
@@ -117,13 +149,17 @@ class LicenseBetRepository {
     return { items, totalItems };
   }
 
-  async markBetSettled(betId, { status, payoutAmount = 0, winnerUuid = null, winnerName = null }) {
+  async markBetSettled(
+    betId,
+    { status, payoutAmount = 0, burnedAmount = 0, winnerUuid = null, winnerName = null }
+  ) {
     return this.getBetsCollection().updateOne(
       { _id: new ObjectId(String(betId)) },
       {
         $set: {
           status,
           payoutAmount,
+          burnedAmount,
           winnerUuid,
           winnerName,
           settledAt: new Date(),
