@@ -21,7 +21,14 @@ const removeVietnameseAccents = (str) =>
     .trim();
 
 const createHttpError = (statusCode, messageKey, lang = 'vi') => {
-  const err = new Error(t(messageKey, lang));
+  const translated = t(messageKey, lang);
+  const fallback =
+    messageKey === 'NPC_LOOKUP_VIP_LOCKED'
+      ? lang === 'vi'
+        ? 'Tính năng Tra cứu NPC & Tọa độ Cửa hàng chỉ dành riêng cho thành viên VIP.'
+        : 'NPC & Shop Location Lookup is exclusive to VIP members.'
+      : messageKey;
+  const err = new Error(translated && translated !== messageKey ? translated : fallback);
   err.statusCode = statusCode;
   err.messageKey = messageKey;
   return err;
@@ -101,6 +108,12 @@ class NpcLookupService {
   }
 
   async searchNpcItems({ query, user = null, lang = 'vi' }) {
+    // Khóa cứng quyền truy cập: chỉ VIP hoặc Staff mới được phép tra cứu
+    const vipStatus = await this.resolveVipAccess(user);
+    if (!vipStatus.isVip) {
+      throw createHttpError(403, 'NPC_LOOKUP_VIP_LOCKED', lang);
+    }
+
     const cleanQuery = String(query || '').trim();
     if (cleanQuery.length < 2) {
       throw createHttpError(400, 'NPC_LOOKUP_QUERY_TOO_SHORT', lang);
@@ -108,8 +121,7 @@ class NpcLookupService {
 
     const noAccentQuery = removeVietnameseAccents(cleanQuery);
 
-    const [vipStatus, { shops, npcs }, ecoItems] = await Promise.all([
-      this.resolveVipAccess(user),
+    const [{ shops, npcs }, ecoItems] = await Promise.all([
       npcLookupRepo.getAllShopsAndNpcs(),
       economyRepo.getAllItems(),
     ]);
@@ -132,8 +144,8 @@ class NpcLookupService {
 
     const globalEcoMap = new Map(ecoItems.map((e) => [e._id, e]));
     const [waystoneMap, ownerNameMap] = await Promise.all([
-      vipStatus.isVip ? npcLookupRepo.getWaystonesByIds(waystoneIds) : Promise.resolve(new Map()),
-      vipStatus.isVip ? operatorRepo.buildUsernameMap(ownerUuids) : Promise.resolve(new Map()),
+      npcLookupRepo.getWaystonesByIds(waystoneIds),
+      operatorRepo.buildUsernameMap(ownerUuids),
     ]);
 
     // Gom nhóm kết quả theo từng loại vật phẩm
@@ -243,9 +255,7 @@ class NpcLookupService {
         sellersCount: sortedSellers.length,
         systemSellersCount,
         playerSellersCount,
-        locked: !vipStatus.isVip,
-        lockMessage: vipStatus.isVip ? null : t('NPC_LOOKUP_VIP_LOCKED', lang),
-        sellers: vipStatus.isVip ? sortedSellers : [],
+        sellers: sortedSellers,
       };
     });
 

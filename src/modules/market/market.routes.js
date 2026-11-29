@@ -10,6 +10,7 @@ const { optionalAuth, requireAuth } = require('../../middlewares/auth.middleware
 router.get('/licenses', optionalAuth, licenseController.getLicenses);
 router.get('/licenses/:itemId/bets', optionalAuth, licenseBetController.getItemBettingPool);
 router.post('/licenses/:itemId/bets', requireAuth, licenseBetController.placeBet);
+router.get('/npc-lookup/access', optionalAuth, npcLookupController.getLookupAccess);
 router.get('/npc-lookup', optionalAuth, npcLookupController.searchNpcItems);
 // Chợ Đấu Giá (Auction House)
 router.get('/auctions', optionalAuth, auctionController.getActiveAuctions);
