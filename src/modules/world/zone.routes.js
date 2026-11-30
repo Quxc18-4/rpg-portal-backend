@@ -6,13 +6,14 @@ const safezoneController = require('./safezone.controller');
 const denController = require('./den.controller');
 const ecosystemController = require('./ecosystem.controller');
 const serverStatusController = require('../system/serverStatus.controller');
-const { optionalAuth } = require('../../middlewares/auth.middleware');
+const { requireAuth } = require('../../middlewares/auth.middleware');
 
-router.get('/zones', zoneController.getZones);
-router.get('/waystones', optionalAuth, waystoneController.getWorldWaystones);
-router.get('/safezones', safezoneController.getSafezones);
-router.get('/dens', denController.getDens);
-router.get('/ecosystems', ecosystemController.getEcosystems);
 router.get('/server-status', serverStatusController.getStatus);
+
+router.get('/zones', requireAuth, zoneController.getZones);
+router.get('/waystones', requireAuth, waystoneController.getWorldWaystones);
+router.get('/safezones', requireAuth, safezoneController.getSafezones);
+router.get('/dens', requireAuth, denController.getDens);
+router.get('/ecosystems', requireAuth, ecosystemController.getEcosystems);
 
 module.exports = router;
