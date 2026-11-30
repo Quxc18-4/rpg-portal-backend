@@ -32,7 +32,7 @@ class WaystoneService {
     const isExpired = expiryTime > 0 ? now > expiryTime : false;
     const isOperational = Boolean(ws.is_active) && isPlaced && !isExpired;
 
-    // 1. Tầng PUBLIC: Chỉ trả thông tin danh bạ cơ bản & phí dịch chuyển (không lộ tọa độ, không lộ giờ hết thuế)
+    // 1. Tầng PUBLIC: Chỉ trả thông tin danh bạ cơ bản & phí dịch chuyển
     const result = {
       id: String(ws._id),
       waystoneId: ws.waystone_id,
@@ -49,13 +49,13 @@ class WaystoneService {
       accessLevel,
     };
 
-    // 2. Tầng FRIEND: Mở khóa tọa độ để hiển thị lên bản đồ 2.5D
-    if (accessLevel === 'FRIEND' || accessLevel === 'OWNER') {
+    // 2. Tầng FRIEND / OWNER / PRIVATE (Admin): Mở khóa tọa độ để hiển thị lên bản đồ
+    if (accessLevel === 'FRIEND' || accessLevel === 'OWNER' || accessLevel === 'PRIVATE') {
       result.coordinates = parsedCoords;
     }
 
-    // 3. Tầng OWNER: Mở khóa toàn bộ thông số thuế, bảo vệ block & danh sách tin cậy
-    if (accessLevel === 'OWNER') {
+    // 3. Tầng OWNER & PRIVATE (Admin): Mở khóa thông số thuế, bảo vệ block & danh sách tin cậy
+    if (accessLevel === 'OWNER' || accessLevel === 'PRIVATE') {
       result.isActive = Boolean(ws.is_active);
       result.isPreserved = Boolean(ws.is_preserved);
       result.preventMobSpawn = isOperational;
@@ -92,23 +92,29 @@ class WaystoneService {
     const ownerUuids = [...new Set(docs.map((d) => d.owner_id).filter(Boolean))];
     const friendsMap = await waystoneRepo.findOwnerFriendsMap(ownerUuids);
 
+    const isAdmin =
+      String(viewerUser?.role || '').toUpperCase() === 'ADMIN' ||
+      Boolean(viewerUser?.isAdmin);
+
     return docs.map((ws) => {
       let accessLevel = 'PUBLIC';
 
-      if (viewerUser?.uuid) {
-        if (viewerUser.uuid === ws.owner_id) {
-          accessLevel = 'OWNER';
-        } else {
-          const isTrusted =
-            Array.isArray(ws.trusted_players) && ws.trusted_players.includes(viewerUser.uuid);
-          const isAllowedFriend =
-            Boolean(ws.allow_friend_teleport) &&
-            (friendsMap.get(ws.owner_id) || []).includes(viewerUser.uuid);
+      if (viewerUser?.uuid && viewerUser.uuid === ws.owner_id) {
+        accessLevel = 'OWNER';
+      } else if (viewerUser?.uuid) {
+        const isTrusted =
+          Array.isArray(ws.trusted_players) && ws.trusted_players.includes(viewerUser.uuid);
+        const isAllowedFriend =
+          Boolean(ws.allow_friend_teleport) &&
+          (friendsMap.get(ws.owner_id) || []).includes(viewerUser.uuid);
 
-          if (isTrusted || isAllowedFriend) {
-            accessLevel = 'FRIEND';
-          }
+        if (isTrusted || isAllowedFriend) {
+          accessLevel = 'FRIEND';
+        } else if (isAdmin) {
+          accessLevel = 'PRIVATE';
         }
+      } else if (isAdmin) {
+        accessLevel = 'PRIVATE';
       }
 
       return this.formatWaystone(ws, accessLevel);
