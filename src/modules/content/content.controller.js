@@ -2,7 +2,6 @@ const contentService = require('./content.service');
 const ApiResponse = require('../../utils/apiResponse.util');
 
 class ContentController {
-  // Upload ảnh / banner / video demo kỹ năng
   uploadMedia(req, res) {
     return ApiResponse.success(res, req.uploadedMedia, 'UPLOAD_SUCCESS', 201);
   }
@@ -95,6 +94,47 @@ class ContentController {
     try {
       const data = await contentService.deleteClass(req.params.code);
       return ApiResponse.success(res, data, 'CLASS_DELETED');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // Incremental Skills
+  async addClassSkill(req, res, next) {
+    try {
+      const data = await contentService.addClassSkill(req.params.code, req.body);
+      return ApiResponse.success(res, data, 'SKILL_ADDED', 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateClassSkill(req, res, next) {
+    try {
+      const data = await contentService.updateClassSkill(
+        req.params.code,
+        req.params.skillId,
+        req.body
+      );
+      return ApiResponse.success(res, data, 'SKILL_UPDATED');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async deleteClassSkill(req, res, next) {
+    try {
+      const data = await contentService.deleteClassSkill(req.params.code, req.params.skillId);
+      return ApiResponse.success(res, data, 'SKILL_DELETED');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async reorderClassSkills(req, res, next) {
+    try {
+      const data = await contentService.reorderClassSkills(req.params.code, req.body.skillIds);
+      return ApiResponse.success(res, data, 'SKILLS_REORDERED');
     } catch (error) {
       next(error);
     }

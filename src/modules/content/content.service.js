@@ -1,6 +1,8 @@
 const Announcement = require('../../models/announcement.model');
 const GameClass = require('../../models/gameClass.model');
 
+const VALID_RESOURCE_TYPES = new Set(['STAMINA', 'MANA', 'RAGE']);
+
 function createHttpError(message, statusCode = 400) {
   const err = new Error(message);
   err.statusCode = statusCode;
@@ -19,22 +21,76 @@ function inferClipType(clipType, clipUrl) {
   return 'LOCAL_VIDEO';
 }
 
+function normalizeScalingMetric(metric, fallbackBase = 0) {
+  if (typeof metric === 'number') {
+    return { base: metric, perLevel: 0 };
+  }
+  if (metric && typeof metric === 'object') {
+    return {
+      base: Number(metric.base) || 0,
+      perLevel: Number(metric.perLevel) || 0,
+    };
+  }
+  return { base: fallbackBase, perLevel: 0 };
+}
+
+function normalizeResourceType(raw) {
+  const upper = String(raw || 'STAMINA').toUpperCase().trim();
+  return VALID_RESOURCE_TYPES.has(upper) ? upper : 'STAMINA';
+}
+
+function buildSkillObject(sk) {
+  if (!sk || !sk.name || !sk.description) {
+    throw createHttpError('Kỹ năng phải có đầy đủ: name và description.', 400);
+  }
+  const clipUrl = String(sk.clipUrl || '').trim();
+  const isPassive = Boolean(sk.isPassive);
+
+  return {
+    skillId: String(sk.skillId || '').trim(),
+    name: String(sk.name).trim(),
+    isPassive,
+    maxLevel: Math.max(1, Number(sk.maxLevel) || 5),
+    requiredPlayerLevel: Math.max(1, Number(sk.requiredPlayerLevel) || 1),
+    requiredSkills: Array.isArray(sk.requiredSkills)
+      ? sk.requiredSkills
+          .filter((reqSk) => reqSk && reqSk.skillId)
+          .map((reqSk) => ({
+            skillId: String(reqSk.skillId).trim(),
+            skillName: String(reqSk.skillName || reqSk.skillId).trim(),
+            level: Math.max(1, Number(reqSk.level) || 1),
+          }))
+      : [],
+    requiredElements: Array.isArray(sk.requiredElements)
+      ? sk.requiredElements.map((el) => String(el).trim()).filter(Boolean)
+      : [],
+    weaponDamagePct: normalizeScalingMetric(sk.weaponDamagePct, 0),
+    cooldown: isPassive ? { base: 0, perLevel: 0 } : normalizeScalingMetric(sk.cooldown, 0),
+    resourceCost: isPassive ? { base: 0, perLevel: 0 } : normalizeScalingMetric(sk.resourceCost, 0),
+    passiveBonuses: Array.isArray(sk.passiveBonuses)
+      ? sk.passiveBonuses
+          .filter((b) => b && b.statName)
+          .map((b) => ({
+            statName: String(b.statName).trim(),
+            base: Number(b.base) || 0,
+            perLevel: Number(b.perLevel) || 0,
+            unit: String(b.unit || '%').trim(),
+          }))
+      : [],
+    description: String(sk.description).trim(),
+    levelDescriptions: Array.isArray(sk.levelDescriptions)
+      ? sk.levelDescriptions.map((line) => String(line).trim()).filter(Boolean)
+      : [],
+    clipUrl,
+    clipType: inferClipType(sk.clipType, clipUrl),
+  };
+}
+
 function normalizeSkills(skills = []) {
   if (!Array.isArray(skills)) return [];
   return skills
-    .filter((sk) => sk && sk.name && sk.slotKey && sk.description)
-    .map((sk) => {
-      const clipUrl = String(sk.clipUrl || '').trim();
-      return {
-        slotKey: String(sk.slotKey).trim(),
-        name: String(sk.name).trim(),
-        cooldown: String(sk.cooldown || '8s').trim(),
-        manaCost: String(sk.manaCost || '25 MP').trim(),
-        description: String(sk.description).trim(),
-        clipUrl,
-        clipType: inferClipType(sk.clipType, clipUrl),
-      };
-    });
+    .filter((sk) => sk && sk.name && sk.description)
+    .map((sk) => buildSkillObject(sk));
 }
 
 function clampStat(val, fallback = 70) {
@@ -160,8 +216,12 @@ class ContentService {
       code,
       name: String(payload.name).trim(),
       roleTag: String(payload.roleTag).trim(),
+      versionTag: String(payload.versionTag || 'patch_1.0').trim(),
       accentColor: String(payload.accentColor || '#0F766E').trim(),
       difficulty: Math.min(5, Math.max(1, Number(payload.difficulty) || 3)),
+      maxHealth: Math.max(1, Number(payload.maxHealth) || 1000),
+      maxResource: Math.max(1, Number(payload.maxResource) || 100),
+      resourceType: normalizeResourceType(payload.resourceType),
       bannerUrl: String(payload.bannerUrl || '').trim(),
       artworkUrl: String(payload.artworkUrl || '').trim(),
       lore: String(payload.lore).trim(),
@@ -186,9 +246,17 @@ class ContentService {
 
     if (payload.name !== undefined) doc.name = String(payload.name).trim();
     if (payload.roleTag !== undefined) doc.roleTag = String(payload.roleTag).trim();
+    if (payload.versionTag !== undefined) doc.versionTag = String(payload.versionTag).trim();
     if (payload.accentColor !== undefined) doc.accentColor = String(payload.accentColor).trim();
     if (payload.difficulty !== undefined) {
       doc.difficulty = Math.min(5, Math.max(1, Number(payload.difficulty) || 3));
+    }
+    if (payload.maxHealth !== undefined) doc.maxHealth = Math.max(1, Number(payload.maxHealth) || 1000);
+    if (payload.maxResource !== undefined) {
+      doc.maxResource = Math.max(1, Number(payload.maxResource) || 100);
+    }
+    if (payload.resourceType !== undefined) {
+      doc.resourceType = normalizeResourceType(payload.resourceType);
     }
     if (payload.bannerUrl !== undefined) doc.bannerUrl = String(payload.bannerUrl).trim();
     if (payload.artworkUrl !== undefined) doc.artworkUrl = String(payload.artworkUrl).trim();
@@ -218,6 +286,140 @@ class ContentService {
     const deleted = await GameClass.findOneAndDelete({ code: normalizedCode }).lean();
     if (!deleted) throw createHttpError('CLASS_NOT_FOUND', 404);
     return { code: deleted.code };
+  }
+
+  // ======================== INCREMENTAL CLASS SKILLS ========================
+  async addClassSkill(codeParam, skillPayload) {
+    const normalizedCode = String(codeParam || '').toUpperCase().trim();
+    const doc = await GameClass.findOne({ code: normalizedCode });
+    if (!doc) throw createHttpError('CLASS_NOT_FOUND', 404);
+
+    const newSkill = buildSkillObject(skillPayload);
+    doc.skills.push(newSkill);
+    await doc.save();
+
+    const addedSkill = doc.skills[doc.skills.length - 1];
+    return {
+      class: doc.toObject(),
+      addedSkill: addedSkill.toObject(),
+    };
+  }
+
+  async updateClassSkill(codeParam, skillId, skillPayload) {
+    const normalizedCode = String(codeParam || '').toUpperCase().trim();
+    const doc = await GameClass.findOne({ code: normalizedCode });
+    if (!doc) throw createHttpError('CLASS_NOT_FOUND', 404);
+
+    const skill = doc.skills.id(skillId);
+    if (!skill) throw createHttpError('SKILL_NOT_FOUND', 404);
+
+    if (skillPayload.skillId !== undefined) skill.skillId = String(skillPayload.skillId).trim();
+    if (skillPayload.name !== undefined) skill.name = String(skillPayload.name).trim();
+    if (skillPayload.isPassive !== undefined) skill.isPassive = Boolean(skillPayload.isPassive);
+    if (skillPayload.maxLevel !== undefined) {
+      skill.maxLevel = Math.max(1, Number(skillPayload.maxLevel) || 5);
+    }
+    if (skillPayload.requiredPlayerLevel !== undefined) {
+      skill.requiredPlayerLevel = Math.max(1, Number(skillPayload.requiredPlayerLevel) || 1);
+    }
+    if (skillPayload.requiredSkills !== undefined && Array.isArray(skillPayload.requiredSkills)) {
+      skill.requiredSkills = skillPayload.requiredSkills
+        .filter((r) => r && r.skillId)
+        .map((r) => ({
+          skillId: String(r.skillId).trim(),
+          skillName: String(r.skillName || r.skillId).trim(),
+          level: Math.max(1, Number(r.level) || 1),
+        }));
+    }
+    if (skillPayload.requiredElements !== undefined && Array.isArray(skillPayload.requiredElements)) {
+      skill.requiredElements = skillPayload.requiredElements.map((e) => String(e).trim()).filter(Boolean);
+    }
+    if (skillPayload.weaponDamagePct !== undefined) {
+      skill.weaponDamagePct = normalizeScalingMetric(skillPayload.weaponDamagePct, 0);
+    }
+    if (skillPayload.cooldown !== undefined) {
+      skill.cooldown = normalizeScalingMetric(skillPayload.cooldown, 0);
+    }
+    if (skillPayload.resourceCost !== undefined) {
+      skill.resourceCost = normalizeScalingMetric(skillPayload.resourceCost, 0);
+    }
+    if (skillPayload.passiveBonuses !== undefined && Array.isArray(skillPayload.passiveBonuses)) {
+      skill.passiveBonuses = skillPayload.passiveBonuses
+        .filter((b) => b && b.statName)
+        .map((b) => ({
+          statName: String(b.statName).trim(),
+          base: Number(b.base) || 0,
+          perLevel: Number(b.perLevel) || 0,
+          unit: String(b.unit || '%').trim(),
+        }));
+    }
+    if (skillPayload.description !== undefined) {
+      skill.description = String(skillPayload.description).trim();
+    }
+    if (skillPayload.levelDescriptions !== undefined && Array.isArray(skillPayload.levelDescriptions)) {
+      skill.levelDescriptions = skillPayload.levelDescriptions
+        .map((line) => String(line).trim())
+        .filter(Boolean);
+    }
+
+    if (skillPayload.clipUrl !== undefined) {
+      const nextUrl = String(skillPayload.clipUrl || '').trim();
+      skill.clipUrl = nextUrl;
+      skill.clipType = inferClipType(skillPayload.clipType, nextUrl);
+    } else if (skillPayload.clipType !== undefined) {
+      skill.clipType = inferClipType(skillPayload.clipType, skill.clipUrl);
+    }
+
+    await doc.save();
+    return {
+      class: doc.toObject(),
+      updatedSkill: skill.toObject(),
+    };
+  }
+
+  async deleteClassSkill(codeParam, skillId) {
+    const normalizedCode = String(codeParam || '').toUpperCase().trim();
+    const doc = await GameClass.findOne({ code: normalizedCode });
+    if (!doc) throw createHttpError('CLASS_NOT_FOUND', 404);
+
+    const skill = doc.skills.id(skillId);
+    if (!skill) throw createHttpError('SKILL_NOT_FOUND', 404);
+
+    skill.deleteOne();
+    await doc.save();
+
+    return {
+      class: doc.toObject(),
+      deletedSkillId: String(skillId),
+    };
+  }
+
+  async reorderClassSkills(codeParam, skillIds = []) {
+    const normalizedCode = String(codeParam || '').toUpperCase().trim();
+    const doc = await GameClass.findOne({ code: normalizedCode });
+    if (!doc) throw createHttpError('CLASS_NOT_FOUND', 404);
+
+    if (!Array.isArray(skillIds) || skillIds.length === 0) {
+      throw createHttpError('Danh sách skillIds không hợp lệ.', 400);
+    }
+
+    const mapById = new Map(doc.skills.map((sk) => [String(sk._id), sk]));
+    const reordered = [];
+
+    for (const id of skillIds) {
+      const found = mapById.get(String(id));
+      if (found) {
+        reordered.push(found);
+        mapById.delete(String(id));
+      }
+    }
+    for (const remaining of mapById.values()) {
+      reordered.push(remaining);
+    }
+
+    doc.skills = reordered;
+    await doc.save();
+    return doc.toObject();
   }
 }
 

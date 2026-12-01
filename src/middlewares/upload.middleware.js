@@ -4,12 +4,8 @@ const crypto = require('crypto');
 const multer = require('multer');
 const ApiResponse = require('../utils/apiResponse.util');
 
-const UPLOAD_ROOT = path.resolve(__dirname, '../../../public/uploads');
-const IMAGES_DIR = path.join(UPLOAD_ROOT, 'images');
-const VIDEOS_DIR = path.join(UPLOAD_ROOT, 'videos');
-
-fs.mkdirSync(IMAGES_DIR, { recursive: true });
-fs.mkdirSync(VIDEOS_DIR, { recursive: true });
+const UPLOAD_ROOT = path.resolve(__dirname, '../../public/uploads');
+fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
 
 const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
 const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm']);
@@ -17,21 +13,89 @@ const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm']);
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10MB
 const MAX_VIDEO_BYTES = 60 * 1024 * 1024; // 60MB
 
+function slugifySegment(raw, { allowDot = false, fallback = 'item' } = {}) {
+  if (!raw || typeof raw !== 'string') return fallback;
+  let str = raw
+    .trim()
+    .toLowerCase()
+    .replace(/đ/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const pattern = allowDot ? /[^a-z0-9._-]+/g : /[^a-z0-9_-]+/g;
+  str = str
+    .replace(pattern, '_')
+    .replace(/_{2,}/g, '_')
+    .replace(/^[_.-]+|[_.-]+$/g, '');
+
+  return str || fallback;
+}
+
+function resolveUploadFolder(req, isImage) {
+  const mediaRoot = isImage ? 'img' : 'video';
+
+  const rawVersion = req.query?.version || req.body?.version || req.body?.versionTag || 'general';
+  const versionSlug = slugifySegment(String(rawVersion), {
+    allowDot: true,
+    fallback: 'general',
+  });
+
+  const rawScope = String(req.query?.scope || req.body?.scope || '').toLowerCase().trim();
+  const rawClassCode = req.query?.classCode || req.body?.classCode || '';
+
+  const segments = [mediaRoot, versionSlug];
+
+  if (rawScope === 'classes' || rawClassCode) {
+    segments.push('classes');
+    if (rawClassCode) {
+      segments.push(slugifySegment(String(rawClassCode), { fallback: 'common' }));
+    }
+  } else if (rawScope === 'posts') {
+    segments.push('posts');
+  } else if (rawScope) {
+    segments.push(slugifySegment(rawScope, { fallback: 'general' }));
+  } else {
+    segments.push('general');
+  }
+
+  return segments;
+}
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    if (ALLOWED_IMAGE_MIMES.has(file.mimetype)) {
-      return cb(null, IMAGES_DIR);
+    const isImage = ALLOWED_IMAGE_MIMES.has(file.mimetype);
+    const isVideo = ALLOWED_VIDEO_MIMES.has(file.mimetype);
+
+    if (!isImage && !isVideo) {
+      return cb(new Error('UNSUPPORTED_MEDIA_TYPE'));
     }
-    if (ALLOWED_VIDEO_MIMES.has(file.mimetype)) {
-      return cb(null, VIDEOS_DIR);
+
+    const folderSegments = resolveUploadFolder(req, isImage);
+    const targetDir = path.join(UPLOAD_ROOT, ...folderSegments);
+
+    try {
+      fs.mkdirSync(targetDir, { recursive: true });
+      req._uploadFolderSegments = folderSegments;
+      return cb(null, targetDir);
+    } catch (err) {
+      return cb(err);
     }
-    return cb(new Error('UNSUPPORTED_MEDIA_TYPE'));
   },
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
     const safeExt = ext || (ALLOWED_VIDEO_MIMES.has(file.mimetype) ? '.mp4' : '.png');
-    const uniqueSuffix = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
-    cb(null, `${uniqueSuffix}${safeExt}`);
+
+    const rawAssetName =
+      req.query?.assetName ||
+      req.body?.assetName ||
+      req.query?.skillName ||
+      req.body?.skillName ||
+      path.basename(file.originalname || 'media', ext);
+
+    const baseSlug = slugifySegment(String(rawAssetName), { fallback: 'media' });
+    const shortHash = crypto.randomBytes(2).toString('hex');
+
+    cb(null, `${baseSlug}_${shortHash}${safeExt}`);
   },
 });
 
@@ -74,7 +138,6 @@ const handleMediaUpload = (req, res, next) => {
       return ApiResponse.error(res, 'Vui lòng chọn file ảnh hoặc video để tải lên.', 400);
     }
 
-    // Kiểm tra riêng giới hạn 10MB nếu file là ảnh
     const isImage = ALLOWED_IMAGE_MIMES.has(req.file.mimetype);
     if (isImage && req.file.size > MAX_IMAGE_BYTES) {
       fs.unlink(req.file.path, () => {});
@@ -85,8 +148,12 @@ const handleMediaUpload = (req, res, next) => {
       );
     }
 
+    const folderSegments = req._uploadFolderSegments || resolveUploadFolder(req, isImage);
+    const relativePath = [...folderSegments, req.file.filename].join('/');
+
     req.uploadedMedia = {
-      url: `/uploads/${isImage ? 'images' : 'videos'}/${req.file.filename}`,
+      url: `/uploads/${relativePath}`,
+      folder: folderSegments.join('/'),
       mediaType: isImage ? 'IMAGE' : 'VIDEO',
       filename: req.file.filename,
       originalName: req.file.originalname,
