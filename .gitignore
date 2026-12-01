@@ -1,6 +1,14 @@
 node_modules/
 .env
+.env.*
+!.env.example
 dist/
 build/
 .DS_Store
 *.log
+
+# Media upload của Admin (ảnh, banner, clip kỹ năng) & tile bản đồ render
+public/uploads/*
+!public/uploads/.gitkeep
+public/world-tiles/*
+!public/world-tiles/.gitkeep
