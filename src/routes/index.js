@@ -35,5 +35,6 @@ router.use('/market', require('../modules/market/market.routes'));
 router.use('/operator', require('../modules/operator/operator.routes'));
 router.use('/shop', require('../modules/shop/shop.routes'));
 router.use('/vip', require('../modules/shop/shop.routes')); // Alias tương thích /api/v1/vip/purchase-gold
+router.use('/content', require('../modules/content/content.routes'));
 
 module.exports = router;
