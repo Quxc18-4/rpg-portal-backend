@@ -2,8 +2,9 @@ const mongoose = require('mongoose');
 
 const scalingMetricSchema = new mongoose.Schema(
   {
-    base: { type: Number, default: 0 },     // Giá trị tại Lv.1
-    perLevel: { type: Number, default: 0 }, // Mức tăng/giảm mỗi cấp tiếp theo
+    base: { type: Number, default: 0 },
+    perLevel: { type: Number, default: 0 },
+    levelValues: { type: [Number], default: [] },
   },
   { _id: false }
 );
@@ -19,7 +20,7 @@ const requiredSkillSchema = new mongoose.Schema(
 
 const passiveBonusSchema = new mongoose.Schema(
   {
-    statName: { type: String, required: true, trim: true }, // VD: "Giảm hồi chiêu", "Sát thương chí mạng"
+    statName: { type: String, required: true, trim: true },
     base: { type: Number, default: 0 },
     perLevel: { type: Number, default: 0 },
     unit: { type: String, trim: true, default: '%' },
@@ -27,23 +28,34 @@ const passiveBonusSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const subMechanicSchema = new mongoose.Schema(
+  {
+    code: { type: String, trim: true, default: '' },
+    name: { type: String, required: true, trim: true },
+    tag: { type: String, trim: true, default: '' },
+    recipe: { type: String, trim: true, default: '' },
+    description: { type: String, required: true, trim: true },
+  },
+  { _id: false }
+);
+
 const classSkillSchema = new mongoose.Schema(
   {
-    skillId: { type: String, trim: true, default: '' }, // VD: "warrior_heavy_strike"
+    skillId: { type: String, trim: true, default: '' },
     name: { type: String, required: true, trim: true },
-    isPassive: { type: Boolean, default: false },       // true = Bị động | false = Chủ động (tự gán 8 combo Rxxx)
+    isPassive: { type: Boolean, default: false },
     maxLevel: { type: Number, min: 1, default: 5 },
 
     // Điều kiện mở khóa (ISkill.java)
     requiredPlayerLevel: { type: Number, min: 1, default: 1 },
     requiredSkills: { type: [requiredSkillSchema], default: [] },
-    requiredElements: { type: [String], default: [] }, // Dành cho Mage: ["HỎA"], ["BĂNG", "LÔI"]...
+    requiredElements: { type: [String], default: [] },
 
-    // Thông số tính toán động theo cấp độ (Lv.1 -> maxLevel)
-    weaponDamagePct: { type: scalingMetricSchema, default: () => ({ base: 0, perLevel: 0 }) }, // % sát thương vũ khí
-    cooldown: { type: scalingMetricSchema, default: () => ({ base: 0, perLevel: 0 }) },        // Giây (s)
-    resourceCost: { type: scalingMetricSchema, default: () => ({ base: 0, perLevel: 0 }) },    // Tiêu hao resource
+    weaponDamagePct: { type: scalingMetricSchema, default: () => ({ base: 0, perLevel: 0, levelValues: [] }) },
+    cooldown: { type: scalingMetricSchema, default: () => ({ base: 0, perLevel: 0, levelValues: [] }) },
+    resourceCost: { type: scalingMetricSchema, default: () => ({ base: 0, perLevel: 0, levelValues: [] }) },
     passiveBonuses: { type: [passiveBonusSchema], default: [] },
+    subMechanics: { type: [subMechanicSchema], default: [] },
 
     // Mô tả tổng quan & mô tả chi tiết từng cấp (từ getDescription(level))
     description: { type: String, required: true, trim: true },

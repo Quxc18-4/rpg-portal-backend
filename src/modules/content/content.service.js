@@ -1,5 +1,4 @@
-const Announcement = require('../../models/announcement.model');
-const GameClass = require('../../models/gameClass.model');
+const contentRepository = require('./content.repository');
 
 const VALID_RESOURCE_TYPES = new Set(['STAMINA', 'MANA', 'RAGE']);
 
@@ -23,20 +22,59 @@ function inferClipType(clipType, clipUrl) {
 
 function normalizeScalingMetric(metric, fallbackBase = 0) {
   if (typeof metric === 'number') {
-    return { base: metric, perLevel: 0 };
+    return { base: metric, perLevel: 0, levelValues: [] };
   }
   if (metric && typeof metric === 'object') {
     return {
       base: Number(metric.base) || 0,
       perLevel: Number(metric.perLevel) || 0,
+      levelValues: Array.isArray(metric.levelValues)
+        ? metric.levelValues.map((v) => Number(v) || 0)
+        : [],
     };
   }
-  return { base: fallbackBase, perLevel: 0 };
+  return { base: fallbackBase, perLevel: 0, levelValues: [] };
 }
 
 function normalizeResourceType(raw) {
   const upper = String(raw || 'STAMINA').toUpperCase().trim();
   return VALID_RESOURCE_TYPES.has(upper) ? upper : 'STAMINA';
+}
+
+function normalizeSubMechanics(items = []) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((item) => item && item.name && item.description)
+    .map((item) => ({
+      code: String(item.code || '').trim(),
+      name: String(item.name).trim(),
+      tag: String(item.tag || '').trim(),
+      recipe: String(item.recipe || '').trim(),
+      description: String(item.description).trim(),
+    }));
+}
+
+function normalizeRequiredSkills(items = []) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((reqSk) => reqSk && reqSk.skillId)
+    .map((reqSk) => ({
+      skillId: String(reqSk.skillId).trim(),
+      skillName: String(reqSk.skillName || reqSk.skillId).trim(),
+      level: Math.max(1, Number(reqSk.level) || 1),
+    }));
+}
+
+function normalizePassiveBonuses(items = []) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((b) => b && b.statName)
+    .map((b) => ({
+      statName: String(b.statName).trim(),
+      base: Number(b.base) || 0,
+      perLevel: Number(b.perLevel) || 0,
+      unit: String(b.unit || '%').trim(),
+    }));
 }
 
 function buildSkillObject(sk) {
@@ -52,31 +90,19 @@ function buildSkillObject(sk) {
     isPassive,
     maxLevel: Math.max(1, Number(sk.maxLevel) || 5),
     requiredPlayerLevel: Math.max(1, Number(sk.requiredPlayerLevel) || 1),
-    requiredSkills: Array.isArray(sk.requiredSkills)
-      ? sk.requiredSkills
-          .filter((reqSk) => reqSk && reqSk.skillId)
-          .map((reqSk) => ({
-            skillId: String(reqSk.skillId).trim(),
-            skillName: String(reqSk.skillName || reqSk.skillId).trim(),
-            level: Math.max(1, Number(reqSk.level) || 1),
-          }))
-      : [],
+    requiredSkills: normalizeRequiredSkills(sk.requiredSkills),
     requiredElements: Array.isArray(sk.requiredElements)
       ? sk.requiredElements.map((el) => String(el).trim()).filter(Boolean)
       : [],
     weaponDamagePct: normalizeScalingMetric(sk.weaponDamagePct, 0),
-    cooldown: isPassive ? { base: 0, perLevel: 0 } : normalizeScalingMetric(sk.cooldown, 0),
-    resourceCost: isPassive ? { base: 0, perLevel: 0 } : normalizeScalingMetric(sk.resourceCost, 0),
-    passiveBonuses: Array.isArray(sk.passiveBonuses)
-      ? sk.passiveBonuses
-          .filter((b) => b && b.statName)
-          .map((b) => ({
-            statName: String(b.statName).trim(),
-            base: Number(b.base) || 0,
-            perLevel: Number(b.perLevel) || 0,
-            unit: String(b.unit || '%').trim(),
-          }))
-      : [],
+    cooldown: isPassive
+      ? { base: 0, perLevel: 0, levelValues: [] }
+      : normalizeScalingMetric(sk.cooldown, 0),
+    resourceCost: isPassive
+      ? { base: 0, perLevel: 0, levelValues: [] }
+      : normalizeScalingMetric(sk.resourceCost, 0),
+    passiveBonuses: normalizePassiveBonuses(sk.passiveBonuses),
+    subMechanics: normalizeSubMechanics(sk.subMechanics),
     description: String(sk.description).trim(),
     levelDescriptions: Array.isArray(sk.levelDescriptions)
       ? sk.levelDescriptions.map((line) => String(line).trim()).filter(Boolean)
@@ -112,12 +138,8 @@ class ContentService {
     const skip = (safePage - 1) * safeLimit;
 
     const [posts, total] = await Promise.all([
-      Announcement.find(query)
-        .sort({ isPinned: -1, createdAt: -1 })
-        .skip(skip)
-        .limit(safeLimit)
-        .lean(),
-      Announcement.countDocuments(query),
+      contentRepository.findPosts(query, { skip, limit: safeLimit }),
+      contentRepository.countPosts(query),
     ]);
 
     return {
@@ -132,7 +154,7 @@ class ContentService {
   }
 
   async getPostById(id) {
-    const post = await Announcement.findById(id).lean();
+    const post = await contentRepository.findPostById(id);
     if (!post) throw createHttpError('POST_NOT_FOUND', 404);
     return post;
   }
@@ -142,7 +164,7 @@ class ContentService {
       throw createHttpError('Thiếu tiêu đề, tóm tắt hoặc nội dung bài viết.', 400);
     }
 
-    const doc = await Announcement.create({
+    return contentRepository.createPost({
       title: String(payload.title).trim(),
       category: String(payload.category || 'UPDATE').toUpperCase(),
       versionTag: String(payload.versionTag || 'Patch 1.0').trim(),
@@ -153,30 +175,27 @@ class ContentService {
       authorName: authorUser?.username || 'Admin',
       authorUuid: authorUser?.uuid || null,
     });
-
-    return doc.toObject();
   }
 
   async updatePost(id, payload) {
-    const post = await Announcement.findById(id);
-    if (!post) throw createHttpError('POST_NOT_FOUND', 404);
-
-    if (payload.title !== undefined) post.title = String(payload.title).trim();
+    const updates = {};
+    if (payload.title !== undefined) updates.title = String(payload.title).trim();
     if (payload.category !== undefined) {
-      post.category = String(payload.category).toUpperCase();
+      updates.category = String(payload.category).toUpperCase();
     }
-    if (payload.versionTag !== undefined) post.versionTag = String(payload.versionTag).trim();
-    if (payload.coverImage !== undefined) post.coverImage = String(payload.coverImage).trim();
-    if (payload.summary !== undefined) post.summary = String(payload.summary).trim();
-    if (payload.content !== undefined) post.content = String(payload.content);
-    if (payload.isPinned !== undefined) post.isPinned = Boolean(payload.isPinned);
+    if (payload.versionTag !== undefined) updates.versionTag = String(payload.versionTag).trim();
+    if (payload.coverImage !== undefined) updates.coverImage = String(payload.coverImage).trim();
+    if (payload.summary !== undefined) updates.summary = String(payload.summary).trim();
+    if (payload.content !== undefined) updates.content = String(payload.content);
+    if (payload.isPinned !== undefined) updates.isPinned = Boolean(payload.isPinned);
 
-    await post.save();
-    return post.toObject();
+    const updated = await contentRepository.updatePostById(id, updates);
+    if (!updated) throw createHttpError('POST_NOT_FOUND', 404);
+    return updated;
   }
 
   async deletePost(id) {
-    const deleted = await Announcement.findByIdAndDelete(id).lean();
+    const deleted = await contentRepository.deletePostById(id);
     if (!deleted) throw createHttpError('POST_NOT_FOUND', 404);
     return { id: String(deleted._id) };
   }
@@ -184,15 +203,13 @@ class ContentService {
   // ======================== GAME CLASSES ========================
   async listClasses({ includeInactive = false } = {}) {
     const filter = includeInactive ? {} : { isActive: true };
-    const classes = await GameClass.find(filter)
-      .sort({ order: 1, createdAt: 1 })
-      .lean();
+    const classes = await contentRepository.findClasses(filter);
     return { classes };
   }
 
   async getClassByCode(code) {
     const normalizedCode = String(code || '').toUpperCase().trim();
-    const doc = await GameClass.findOne({ code: normalizedCode }).lean();
+    const doc = await contentRepository.findClassByCode(normalizedCode);
     if (!doc) throw createHttpError('CLASS_NOT_FOUND', 404);
     return doc;
   }
@@ -207,12 +224,12 @@ class ContentService {
       throw createHttpError('Thiếu mã Class, tên Class, vai trò hoặc mô tả cốt truyện.', 400);
     }
 
-    const exists = await GameClass.exists({ code });
+    const exists = await contentRepository.existsClassByCode(code);
     if (exists) {
       throw createHttpError(`Mã Class "${code}" đã tồn tại.`, 409);
     }
 
-    const doc = await GameClass.create({
+    return contentRepository.createClass({
       code,
       name: String(payload.name).trim(),
       roleTag: String(payload.roleTag).trim(),
@@ -235,55 +252,55 @@ class ContentService {
       order: Number(payload.order) || 0,
       isActive: payload.isActive !== undefined ? Boolean(payload.isActive) : true,
     });
-
-    return doc.toObject();
   }
 
   async updateClass(codeParam, payload) {
     const normalizedCode = String(codeParam || '').toUpperCase().trim();
-    const doc = await GameClass.findOne({ code: normalizedCode });
-    if (!doc) throw createHttpError('CLASS_NOT_FOUND', 404);
+    const existing = await contentRepository.findClassByCode(normalizedCode);
+    if (!existing) throw createHttpError('CLASS_NOT_FOUND', 404);
 
-    if (payload.name !== undefined) doc.name = String(payload.name).trim();
-    if (payload.roleTag !== undefined) doc.roleTag = String(payload.roleTag).trim();
-    if (payload.versionTag !== undefined) doc.versionTag = String(payload.versionTag).trim();
-    if (payload.accentColor !== undefined) doc.accentColor = String(payload.accentColor).trim();
+    const updates = {};
+    if (payload.name !== undefined) updates.name = String(payload.name).trim();
+    if (payload.roleTag !== undefined) updates.roleTag = String(payload.roleTag).trim();
+    if (payload.versionTag !== undefined) updates.versionTag = String(payload.versionTag).trim();
+    if (payload.accentColor !== undefined) updates.accentColor = String(payload.accentColor).trim();
     if (payload.difficulty !== undefined) {
-      doc.difficulty = Math.min(5, Math.max(1, Number(payload.difficulty) || 3));
+      updates.difficulty = Math.min(5, Math.max(1, Number(payload.difficulty) || 3));
     }
-    if (payload.maxHealth !== undefined) doc.maxHealth = Math.max(1, Number(payload.maxHealth) || 1000);
+    if (payload.maxHealth !== undefined) {
+      updates.maxHealth = Math.max(1, Number(payload.maxHealth) || 1000);
+    }
     if (payload.maxResource !== undefined) {
-      doc.maxResource = Math.max(1, Number(payload.maxResource) || 100);
+      updates.maxResource = Math.max(1, Number(payload.maxResource) || 100);
     }
     if (payload.resourceType !== undefined) {
-      doc.resourceType = normalizeResourceType(payload.resourceType);
+      updates.resourceType = normalizeResourceType(payload.resourceType);
     }
-    if (payload.bannerUrl !== undefined) doc.bannerUrl = String(payload.bannerUrl).trim();
-    if (payload.artworkUrl !== undefined) doc.artworkUrl = String(payload.artworkUrl).trim();
-    if (payload.lore !== undefined) doc.lore = String(payload.lore).trim();
+    if (payload.bannerUrl !== undefined) updates.bannerUrl = String(payload.bannerUrl).trim();
+    if (payload.artworkUrl !== undefined) updates.artworkUrl = String(payload.artworkUrl).trim();
+    if (payload.lore !== undefined) updates.lore = String(payload.lore).trim();
 
     if (payload.stats && typeof payload.stats === 'object') {
-      doc.stats = {
-        attack: clampStat(payload.stats.attack, doc.stats.attack),
-        defense: clampStat(payload.stats.defense, doc.stats.defense),
-        mobility: clampStat(payload.stats.mobility, doc.stats.mobility),
-        control: clampStat(payload.stats.control, doc.stats.control),
+      updates.stats = {
+        attack: clampStat(payload.stats.attack, existing.stats.attack),
+        defense: clampStat(payload.stats.defense, existing.stats.defense),
+        mobility: clampStat(payload.stats.mobility, existing.stats.mobility),
+        control: clampStat(payload.stats.control, existing.stats.control),
       };
     }
 
     if (payload.skills !== undefined) {
-      doc.skills = normalizeSkills(payload.skills);
+      updates.skills = normalizeSkills(payload.skills);
     }
-    if (payload.order !== undefined) doc.order = Number(payload.order) || 0;
-    if (payload.isActive !== undefined) doc.isActive = Boolean(payload.isActive);
+    if (payload.order !== undefined) updates.order = Number(payload.order) || 0;
+    if (payload.isActive !== undefined) updates.isActive = Boolean(payload.isActive);
 
-    await doc.save();
-    return doc.toObject();
+    return contentRepository.updateClassByCode(normalizedCode, updates);
   }
 
   async deleteClass(codeParam) {
     const normalizedCode = String(codeParam || '').toUpperCase().trim();
-    const deleted = await GameClass.findOneAndDelete({ code: normalizedCode }).lean();
+    const deleted = await contentRepository.deleteClassByCode(normalizedCode);
     if (!deleted) throw createHttpError('CLASS_NOT_FOUND', 404);
     return { code: deleted.code };
   }
@@ -291,112 +308,101 @@ class ContentService {
   // ======================== INCREMENTAL CLASS SKILLS ========================
   async addClassSkill(codeParam, skillPayload) {
     const normalizedCode = String(codeParam || '').toUpperCase().trim();
-    const doc = await GameClass.findOne({ code: normalizedCode });
-    if (!doc) throw createHttpError('CLASS_NOT_FOUND', 404);
-
     const newSkill = buildSkillObject(skillPayload);
-    doc.skills.push(newSkill);
-    await doc.save();
 
-    const addedSkill = doc.skills[doc.skills.length - 1];
+    const result = await contentRepository.addSkillToClass(normalizedCode, newSkill);
+    if (!result) throw createHttpError('CLASS_NOT_FOUND', 404);
+
     return {
-      class: doc.toObject(),
-      addedSkill: addedSkill.toObject(),
+      class: result.classDoc,
+      addedSkill: result.addedSkill,
     };
   }
 
   async updateClassSkill(codeParam, skillId, skillPayload) {
     const normalizedCode = String(codeParam || '').toUpperCase().trim();
-    const doc = await GameClass.findOne({ code: normalizedCode });
-    if (!doc) throw createHttpError('CLASS_NOT_FOUND', 404);
+    const existingClass = await contentRepository.findClassByCode(normalizedCode);
+    if (!existingClass) throw createHttpError('CLASS_NOT_FOUND', 404);
 
-    const skill = doc.skills.id(skillId);
-    if (!skill) throw createHttpError('SKILL_NOT_FOUND', 404);
+    const existingSkill = existingClass.skills.find((sk) => String(sk._id) === String(skillId));
+    if (!existingSkill) throw createHttpError('SKILL_NOT_FOUND', 404);
 
-    if (skillPayload.skillId !== undefined) skill.skillId = String(skillPayload.skillId).trim();
-    if (skillPayload.name !== undefined) skill.name = String(skillPayload.name).trim();
-    if (skillPayload.isPassive !== undefined) skill.isPassive = Boolean(skillPayload.isPassive);
+    const skillUpdates = {};
+    if (skillPayload.skillId !== undefined) skillUpdates.skillId = String(skillPayload.skillId).trim();
+    if (skillPayload.name !== undefined) skillUpdates.name = String(skillPayload.name).trim();
+    if (skillPayload.isPassive !== undefined) skillUpdates.isPassive = Boolean(skillPayload.isPassive);
     if (skillPayload.maxLevel !== undefined) {
-      skill.maxLevel = Math.max(1, Number(skillPayload.maxLevel) || 5);
+      skillUpdates.maxLevel = Math.max(1, Number(skillPayload.maxLevel) || 5);
     }
     if (skillPayload.requiredPlayerLevel !== undefined) {
-      skill.requiredPlayerLevel = Math.max(1, Number(skillPayload.requiredPlayerLevel) || 1);
+      skillUpdates.requiredPlayerLevel = Math.max(1, Number(skillPayload.requiredPlayerLevel) || 1);
     }
-    if (skillPayload.requiredSkills !== undefined && Array.isArray(skillPayload.requiredSkills)) {
-      skill.requiredSkills = skillPayload.requiredSkills
-        .filter((r) => r && r.skillId)
-        .map((r) => ({
-          skillId: String(r.skillId).trim(),
-          skillName: String(r.skillName || r.skillId).trim(),
-          level: Math.max(1, Number(r.level) || 1),
-        }));
+    if (skillPayload.requiredSkills !== undefined) {
+      skillUpdates.requiredSkills = normalizeRequiredSkills(skillPayload.requiredSkills);
     }
     if (skillPayload.requiredElements !== undefined && Array.isArray(skillPayload.requiredElements)) {
-      skill.requiredElements = skillPayload.requiredElements.map((e) => String(e).trim()).filter(Boolean);
+      skillUpdates.requiredElements = skillPayload.requiredElements
+        .map((e) => String(e).trim())
+        .filter(Boolean);
     }
     if (skillPayload.weaponDamagePct !== undefined) {
-      skill.weaponDamagePct = normalizeScalingMetric(skillPayload.weaponDamagePct, 0);
+      skillUpdates.weaponDamagePct = normalizeScalingMetric(skillPayload.weaponDamagePct, 0);
     }
     if (skillPayload.cooldown !== undefined) {
-      skill.cooldown = normalizeScalingMetric(skillPayload.cooldown, 0);
+      skillUpdates.cooldown = normalizeScalingMetric(skillPayload.cooldown, 0);
     }
     if (skillPayload.resourceCost !== undefined) {
-      skill.resourceCost = normalizeScalingMetric(skillPayload.resourceCost, 0);
+      skillUpdates.resourceCost = normalizeScalingMetric(skillPayload.resourceCost, 0);
     }
-    if (skillPayload.passiveBonuses !== undefined && Array.isArray(skillPayload.passiveBonuses)) {
-      skill.passiveBonuses = skillPayload.passiveBonuses
-        .filter((b) => b && b.statName)
-        .map((b) => ({
-          statName: String(b.statName).trim(),
-          base: Number(b.base) || 0,
-          perLevel: Number(b.perLevel) || 0,
-          unit: String(b.unit || '%').trim(),
-        }));
+    if (skillPayload.passiveBonuses !== undefined) {
+      skillUpdates.passiveBonuses = normalizePassiveBonuses(skillPayload.passiveBonuses);
+    }
+    if (skillPayload.subMechanics !== undefined) {
+      skillUpdates.subMechanics = normalizeSubMechanics(skillPayload.subMechanics);
     }
     if (skillPayload.description !== undefined) {
-      skill.description = String(skillPayload.description).trim();
+      skillUpdates.description = String(skillPayload.description).trim();
     }
     if (skillPayload.levelDescriptions !== undefined && Array.isArray(skillPayload.levelDescriptions)) {
-      skill.levelDescriptions = skillPayload.levelDescriptions
+      skillUpdates.levelDescriptions = skillPayload.levelDescriptions
         .map((line) => String(line).trim())
         .filter(Boolean);
     }
 
     if (skillPayload.clipUrl !== undefined) {
       const nextUrl = String(skillPayload.clipUrl || '').trim();
-      skill.clipUrl = nextUrl;
-      skill.clipType = inferClipType(skillPayload.clipType, nextUrl);
+      skillUpdates.clipUrl = nextUrl;
+      skillUpdates.clipType = inferClipType(skillPayload.clipType, nextUrl);
     } else if (skillPayload.clipType !== undefined) {
-      skill.clipType = inferClipType(skillPayload.clipType, skill.clipUrl);
+      skillUpdates.clipType = inferClipType(skillPayload.clipType, existingSkill.clipUrl);
     }
 
-    await doc.save();
+    const result = await contentRepository.updateSkillInClass(normalizedCode, skillId, skillUpdates);
+    if (result.notFound === 'CLASS') throw createHttpError('CLASS_NOT_FOUND', 404);
+    if (result.notFound === 'SKILL') throw createHttpError('SKILL_NOT_FOUND', 404);
+
     return {
-      class: doc.toObject(),
-      updatedSkill: skill.toObject(),
+      class: result.classDoc,
+      updatedSkill: result.updatedSkill,
     };
   }
 
   async deleteClassSkill(codeParam, skillId) {
     const normalizedCode = String(codeParam || '').toUpperCase().trim();
-    const doc = await GameClass.findOne({ code: normalizedCode });
-    if (!doc) throw createHttpError('CLASS_NOT_FOUND', 404);
+    const result = await contentRepository.removeSkillFromClass(normalizedCode, skillId);
 
-    const skill = doc.skills.id(skillId);
-    if (!skill) throw createHttpError('SKILL_NOT_FOUND', 404);
-
-    skill.deleteOne();
-    await doc.save();
+    if (result.notFound === 'CLASS') throw createHttpError('CLASS_NOT_FOUND', 404);
+    if (result.notFound === 'SKILL') throw createHttpError('SKILL_NOT_FOUND', 404);
 
     return {
-      class: doc.toObject(),
-      deletedSkillId: String(skillId),
+      class: result.classDoc,
+      deletedSkillId: result.deletedSkillId,
     };
   }
 
   async reorderClassSkills(codeParam, skillIds = []) {
     const normalizedCode = String(codeParam || '').toUpperCase().trim();
-    const doc = await GameClass.findOne({ code: normalizedCode });
+    const doc = await contentRepository.findClassByCode(normalizedCode);
     if (!doc) throw createHttpError('CLASS_NOT_FOUND', 404);
 
     if (!Array.isArray(skillIds) || skillIds.length === 0) {
@@ -417,9 +423,7 @@ class ContentService {
       reordered.push(remaining);
     }
 
-    doc.skills = reordered;
-    await doc.save();
-    return doc.toObject();
+    return contentRepository.replaceClassSkills(normalizedCode, reordered);
   }
 }
 
