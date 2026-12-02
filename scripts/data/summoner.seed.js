@@ -8,7 +8,7 @@ module.exports = {
   maxHealth: 700,
   maxResource: 150,
   resourceType: 'MANA',
-  order: 5,
+  order: 6,
   isActive: true,
   lore:
     'Bậc thầy giao cảm với các tinh linh và thực thể nguyên tố. Triệu Hồi Sư dùng Roi chỉ huy để đánh dấu mục tiêu, khóa một phần Mana tối đa để duy trì đội hình Linh Thú chiến đấu độc lập, hấp thụ tinh hoa Linh Thú qua Cộng Hưởng hoặc hiến tế chúng trong Nghi Thức Dung Hợp để triệu hồi các thực thể tối thượng.',

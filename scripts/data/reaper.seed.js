@@ -8,7 +8,7 @@ module.exports = {
   maxHealth: 1400,
   maxResource: 80,
   resourceType: 'STAMINA',
-  order: 6,
+  order: 7,
   isActive: true,
   lore:
     'Hậu duệ của một tộc người bất tử. Sử dụng máu để tấn công và hồi phục liên tục, chuyển hóa sinh lực hiến tế thành sát thương chuẩn, giáp ảo bùng nổ và sức mạnh huyết quỷ.',

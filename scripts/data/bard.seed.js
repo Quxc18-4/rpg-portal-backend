@@ -1,17 +1,17 @@
 module.exports = {
   code: 'BARD',
   name: 'Nhạc Sư',
-  roleTag: 'Nghệ Sĩ Hỗ Trợ • Kiểm Soát & Cộng Hưởng',
+  roleTag: 'Nhạc Sư Hỗ Trợ • Kiểm Soát & Cộng Hưởng',
   versionTag: 'patch_1.0',
   accentColor: '#A855F7',
   difficulty: 5,
   maxHealth: 850,
   maxResource: 150,
   resourceType: 'MANA',
-  order: 4,
+  order: 5,
   isActive: true,
   lore:
-    'Nghệ sĩ chiến trường điều khiển dòng chảy chiến đấu bằng âm luật. Nội tại nghề nghiệp mở khóa trần Tốc độ di chuyển lên 600% (cộng sẵn +20% Tốc chạy và +15% Kháng hiệu ứng), tự động tích trữ Âm Tiết và chuyển hóa tốc chạy vượt mốc 200% thành thời gian duy trì Giai Điệu. Khi tích đủ 3 Âm (hoặc 4 Âm), kỹ năng tiếp theo kích nổ Giai Điệu đặc trưng của chiêu thức kèm hiệu ứng từ 9 Lõi Âm Nhạc thức tỉnh theo quãng đường hành trình.',
+    'Nhạc Sư chiến trường điều khiển nhịp độ chiến đấu bằng âm sắc. Nội tại nghề nghiệp mở khóa trần Tốc độ di chuyển lên 600% (cộng sẵn +20% Tốc chạy và +15% Kháng hiệu ứng), tự động tích trữ Âm Sắc và chuyển hóa tốc chạy vượt mốc 200% thành thời gian duy trì Giai Điệu. Khi tích đủ 3 Âm (hoặc 4 Âm), kỹ năng tiếp theo kích nổ Giai Điệu đặc trưng của chiêu thức.',
   stats: {
     attack: 65,
     defense: 60,

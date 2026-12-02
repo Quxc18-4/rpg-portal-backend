@@ -2,7 +2,7 @@
 module.exports = {
   code: 'MAGE',
   name: 'Pháp Sư',
-  roleTag: 'Pháp Sư Nguyên Tố / Khống Chế & Dồn Sát Thương Diện Rộng',
+  roleTag: 'Pháp Sư Nguyên Tố / Dồn Sát Thương Diện Rộng',
   versionTag: 'patch_1.0',
   accentColor: '#38BDF8',
   difficulty: 5,
@@ -19,7 +19,7 @@ module.exports = {
     mobility: 75,
     control: 90,
   },
-  order: 3,
+  order: 4,
   isActive: true,
 
   skills: [
