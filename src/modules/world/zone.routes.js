@@ -9,6 +9,7 @@ const serverStatusController = require('../system/serverStatus.controller');
 const { requireAuth } = require('../../middlewares/auth.middleware');
 
 router.get('/server-status', serverStatusController.getStatus);
+router.get('/map-config', zoneController.getMapConfig);
 
 router.get('/zones', requireAuth, zoneController.getZones);
 router.get('/waystones', requireAuth, waystoneController.getWorldWaystones);
