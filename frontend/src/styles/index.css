@@ -1,0 +1,278 @@
+@import "tailwindcss";
+
+@theme {
+  /* Khóa radius về 0px */
+  --radius-*: initial;
+  --radius-none: 0px;
+
+  /* Font chữ */
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  /* Bảng màu phẳng Dark Obsidian RPG Ledger */
+  --color-canvas: #0E0C0A;
+  --color-surface: #161412;
+  --color-subheader: #1F1B17;
+  --color-stage-dark: #12100E;
+  --color-stage-elevated: #1B1815;
+
+  --color-ink-primary: #F5F5F4;
+  --color-ink-secondary: #A8A29E;
+
+  --color-border-strong: #3A322A;
+  --color-border-subtle: #2A241E;
+
+  --color-accent-emerald: #10B981;
+  --color-accent-amber: #F59E0B;
+  --color-accent-crimson: #EF4444;
+
+  /* Bảng màu Guild Relic & Tooltip */
+  --color-mc-slot: #1B1815;
+  --color-mc-slot-dark: #12100E;
+  --color-mc-slot-light: #3A322A;
+  --color-mc-tooltip-bg: #12100E;
+  --color-mc-tooltip-border: #B45309;
+}
+
+@keyframes slowPanZoom {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.07) translate3d(-1.2%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pageSlideNext {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pageSlidePrev {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tacticalScan {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+@keyframes equalizerPulse {
+  0%, 100% {
+    transform: scaleY(0.28);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes spinClockwise {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes spinCounterClockwise {
+  from {
+    transform: rotate(45deg);
+  }
+  to {
+    transform: rotate(-315deg);
+  }
+}
+
+@keyframes routeLaserSweep {
+  0% {
+    width: 0%;
+    opacity: 1;
+  }
+  65% {
+    width: 82%;
+    opacity: 1;
+  }
+  100% {
+    width: 100%;
+    opacity: 0;
+  }
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    border-radius: 0px !important;
+    background-image: none !important;
+    scrollbar-width: thin;
+    scrollbar-color: #3A322A #12100E;
+  }
+
+  :root,
+  html,
+  body {
+    color-scheme: dark;
+    background-color: #0E0C0A;
+    color: #F5F5F4;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  html {
+    scrollbar-gutter: stable;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #12100E;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #3A322A;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #F59E0B;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.bg-ink-primary {
+  background-color: #F59E0B !important;
+  border-color: #F59E0B !important;
+  color: #141210 !important;
+}
+
+.bg-ink-primary:not(:disabled):hover,
+.hover\:bg-ink-primary:not(:disabled):hover {
+  background-color: #FBBF24 !important;
+  border-color: #FBBF24 !important;
+  color: #141210 !important;
+}
+
+.bg-accent-amber:not(:disabled):hover {
+  background-color: #FBBF24 !important;
+  border-color: #FBBF24 !important;
+  color: #141210 !important;
+}
+
+.bg-accent-emerald:not(:disabled):hover {
+  background-color: #34D399 !important;
+  border-color: #34D399 !important;
+  color: #141210 !important;
+}
+
+@layer utilities {
+  .animate-slow-pan-zoom {
+    animation: slowPanZoom 26s ease-in-out infinite;
+    will-change: transform;
+  }
+
+  .animate-fade-slide-up {
+    animation: fadeSlideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .animate-page-next {
+    animation: pageSlideNext 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-page-prev {
+    animation: pageSlidePrev 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-tactical-scan {
+    animation: tacticalScan 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .animate-eq-bar {
+    animation: equalizerPulse 0.95s ease-in-out infinite;
+    transform-origin: bottom;
+  }
+
+  .animate-spin-cw {
+    animation: spinClockwise 5s linear infinite;
+  }
+
+  .animate-spin-ccw {
+    animation: spinCounterClockwise 3.6s linear infinite;
+  }
+
+  .animate-route-laser {
+    animation: routeLaserSweep 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  /* Chuyển động trượt chiều cao mượt cho Accordion (Ba lô, Rương Ender, Túi yên) */
+  .guild-collapse {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms ease;
+  }
+
+  .guild-collapse[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .guild-collapse-inner {
+    overflow: hidden;
+  }
+}
