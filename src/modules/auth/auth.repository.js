@@ -14,6 +14,30 @@ class AuthRepository {
     }).lean();
   }
 
+  async findInGameAccountByEmail(email) {
+    if (!email) return null;
+    return PlayerAccount.findOne({
+      email: { $regex: new RegExp(`^${email}$`, 'i') },
+    }).lean();
+  }
+
+  async createOrUpdateInGameAccount({ uuid, playerName, password, email }) {
+    const updateFields = {
+      playerName,
+      password,
+      ...(email ? { email } : {}),
+    };
+
+    return PlayerAccount.findOneAndUpdate(
+      { _id: uuid },
+      {
+        $set: updateFields,
+        $setOnInsert: { _id: uuid },
+      },
+      { upsert: true, new: true }
+    ).lean();
+  }
+
   async findWebAccountByDiscordId(discordId) {
     return WebAccount.findOne({ discord_id: discordId }).lean();
   }

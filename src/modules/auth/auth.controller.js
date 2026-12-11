@@ -39,6 +39,18 @@ class AuthController {
       next(error);
     }
   }
+  async register(req, res, next) {
+    try {
+      const { username, email, password } = req.body;
+      if (!username || !password) {
+        return ApiResponse.error(res, 'MISSING_CREDENTIALS', 400);
+      }
+      const result = await authService.registerAccount({ username, email, password });
+      return ApiResponse.success(res, result, 'REGISTER_SUCCESS');
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new AuthController();
