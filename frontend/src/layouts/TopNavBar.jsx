@@ -242,12 +242,20 @@ export default function TopNavBar() {
                 </button>
               </div>
             ) : (
-              <Link
-                to="/login"
-                className="whitespace-nowrap border border-amber-500 bg-amber-500 px-2.5 py-1 font-mono text-[11px] font-bold text-[#141210] transition-colors hover:bg-amber-400 sm:px-3 sm:text-xs"
-              >
-                {lang === 'vi' ? 'ĐĂNG NHẬP' : 'LOGIN'}
-              </Link>
+              <div className="flex items-center gap-1.5">
+                <Link
+                  to="/register"
+                  className="hidden whitespace-nowrap border border-border-strong bg-canvas px-2.5 py-1 font-mono text-[11px] font-bold text-ink-primary transition-colors hover:border-amber-500 hover:text-amber-400 sm:inline-block sm:text-xs"
+                >
+                  {lang === 'vi' ? 'ĐĂNG KÝ' : 'REGISTER'}
+                </Link>
+                <Link
+                  to="/login"
+                  className="whitespace-nowrap border border-amber-500 bg-amber-500 px-2.5 py-1 font-mono text-[11px] font-bold text-[#141210] transition-colors hover:bg-amber-400 sm:px-3 sm:text-xs"
+                >
+                  {lang === 'vi' ? 'ĐĂNG NHẬP' : 'LOGIN'}
+                </Link>
+              </div>
             )}
 
             <button
