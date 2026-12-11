@@ -12,15 +12,28 @@ class AuthService {
     });
   }
 
+  hashPassword(rawPassword) {
+    return crypto
+      .createHash('sha256')
+      .update(String(rawPassword), 'utf8')
+      .digest('base64');
+  }
+
   verifyPassword(rawPassword, storedPassword) {
     if (!storedPassword) return false;
-    // Khớp 100% với AuthManager.hashPassword() (SHA-256 -> Base64)
-    const sha256Base64 = crypto
-      .createHash('sha256')
-      .update(rawPassword, 'utf8')
-      .digest('base64');
+    return this.hashPassword(rawPassword) === storedPassword;
+  }
 
-    return sha256Base64 === storedPassword;
+  // Sinh chuẩn Offline UUIDv3 của PaperMC: UUID.nameUUIDFromBytes("OfflinePlayer:" + name)
+  generateOfflineUuid(playerName) {
+    const md5 = crypto
+      .createHash('md5')
+      .update(`OfflinePlayer:${playerName}`, 'utf8')
+      .digest();
+    md5[6] = (md5[6] & 0x0f) | 0x30;
+    md5[8] = (md5[8] & 0x3f) | 0x80;
+    const hex = md5.toString('hex');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
   }
 
   async buildUserSessionPayload(uuid, fallbackUsername = 'Player') {
@@ -47,6 +60,47 @@ class AuthService {
     };
   }
 
+  async registerAccount({ username, email, password }) {
+    const cleanUsername = String(username || '').trim();
+    const cleanEmail = email ? String(email).trim().toLowerCase() : null;
+
+    if (!/^[a-zA-Z0-9_]{3,16}$/.test(cleanUsername)) {
+      throw new AppError('INVALID_USERNAME_FORMAT', 400);
+    }
+
+    if (!password || String(password).length < 6) {
+      throw new AppError('PASSWORD_TOO_SHORT', 400);
+    }
+
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw new AppError('INVALID_EMAIL_FORMAT', 400);
+    }
+
+    const existingAccount = await authRepo.findInGameAccountByUsername(cleanUsername);
+    if (existingAccount && existingAccount.password) {
+      throw new AppError('USERNAME_ALREADY_EXISTS', 409);
+    }
+
+    if (cleanEmail) {
+      const emailOwner = await authRepo.findInGameAccountByEmail(cleanEmail);
+      if (emailOwner && (!existingAccount || emailOwner._id !== existingAccount._id)) {
+        throw new AppError('EMAIL_ALREADY_EXISTS', 409);
+      }
+    }
+
+    const uuid = existingAccount?._id || this.generateOfflineUuid(cleanUsername);
+    const hashedPassword = this.hashPassword(password);
+
+    await authRepo.createOrUpdateInGameAccount({
+      uuid,
+      playerName: existingAccount?.playerName || cleanUsername,
+      password: hashedPassword,
+      email: cleanEmail,
+    });
+
+    return this.buildUserSessionPayload(uuid, existingAccount?.playerName || cleanUsername);
+  }
+
   async loginWithInGameAccount(username, password) {
     const account = await authRepo.findInGameAccountByUsername(username);
     if (!account) {
@@ -62,6 +116,10 @@ class AuthService {
   }
 
   getDiscordAuthUrl() {
+    if (!process.env.DISCORD_CLIENT_ID || !process.env.DISCORD_REDIRECT_URI) {
+      throw new AppError('DISCORD_OAUTH_NOT_CONFIGURED', 503);
+    }
+
     const params = new URLSearchParams({
       client_id: process.env.DISCORD_CLIENT_ID,
       redirect_uri: process.env.DISCORD_REDIRECT_URI,
