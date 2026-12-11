@@ -3,6 +3,7 @@ import AppShell from '../layouts/AppShell';
 import ProtectedRoute from '../layouts/ProtectedRoute';
 import HomePage from '../pages/home/HomePage';
 import LoginPage from '../pages/auth/LoginPage';
+import RegisterPage from '../pages/auth/RegisterPage';
 import AuctionMarketPage from '../pages/market/AuctionMarketPage';
 import LicenseMarketPage from '../pages/market/LicenseMarketPage';
 import NpcLookupPage from '../pages/market/NpcLookupPage';
@@ -58,6 +59,7 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: 'login', element: <LoginPage /> },
+      { path: 'register', element: <RegisterPage /> },
       { path: 'market', element: <AuctionMarketPage /> },
       { path: 'market/licenses', element: <LicenseMarketPage /> },
       { path: 'market/npc-lookup', element: <NpcLookupPage /> },
